@@ -48,6 +48,14 @@ const tree = createIterationTree({
 
 exactEl.addEventListener('change', () => refresh());
 
+// 選單「檢視 → 重新同步 Work Item 狀態」（F5）：重新查詢目前分頁；另一個分頁下次切換時再重新查詢。
+// 有 dialog 開著時不動（避免底下的流程表在操作中被換掉）
+api.onRefreshMenu(() => {
+  if (document.querySelector('dialog[open]')) return;
+  for (const [name, v] of Object.entries(views)) if (name !== current) v.loadedKey = null;
+  refresh(true);
+});
+
 for (const tab of document.querySelectorAll('.tab')) {
   tab.addEventListener('click', () => {
     current = tab.dataset.view;

@@ -154,6 +154,8 @@ contextBridge.exposeInMainWorld('api', {
   /** 選單「設定 → UpAgent 發佈資料庫設定…」被點擊時呼叫 cb() */
   onUpagentReleaseDbSettingsMenu: (cb) => ipcRenderer.on('menu:upagentReleaseDbSettings', () => cb()),
   onProdRestartSettingsMenu: (cb) => ipcRenderer.on('menu:prodRestartSettings', () => cb()),
+  /** 選單「檢視 → 重新同步 Work Item 狀態」（F5）被觸發時呼叫 cb() */
+  onRefreshMenu: (cb) => ipcRenderer.on('menu:refresh', () => cb()),
   /** 選單「說明 → 關於 AdoMaster」被點擊時呼叫 cb({ name, version }) */
   onAboutMenu: (cb) => ipcRenderer.on('menu:about', (_e, info) => cb(info)),
 });

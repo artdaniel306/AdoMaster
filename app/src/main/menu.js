@@ -23,6 +23,7 @@ async function openDataFolder() {
  * 「版本控制」放手動佈版（manual-deploy-dialog.js）、佈版進度（deploy-progress-dialog.js）、監視 SaaS 佈版狀態（saas-monitor-dialog.js）、查看客戶發佈版本（customer-images-dialog.js），
  * 分隔線後是正式環境排程重啟（restart-schedule-dialog.js），再一條分隔線後是 Git：同步所有 Repository（repo-sync-dialog.js）與同步 prod 至 feature（prod-sync-dialog.js），
  * 「開發指標」放流程提醒（reminders-dialog.js：誰被提醒過、幾次、哪些 Task），
+ * 「檢視 → 重新同步 Work Item 狀態」（F5）重新向 ADO 查詢目前分頁的 Work Item / Requirement 狀態，
  * 同樣只通知 renderer，
  * 「說明 → 使用手冊」（F1）由 main 直接開獨立視窗（helpWindow.js，內容是 docs/user-guide.md），
  * 「說明 → 關於 AdoMaster」把版本號（package.json version）傳給 renderer，用 app 內的 confirm dialog 顯示。
@@ -66,6 +67,12 @@ function buildMenu() {
       label: '開發指標',
       submenu: [
         { label: '流程提醒…', click: (_item, win) => win?.webContents.send('menu:metrics', 'reminders') },
+      ],
+    },
+    {
+      label: '檢視',
+      submenu: [
+        { label: '重新同步 Work Item 狀態', accelerator: 'F5', click: (_item, win) => win?.webContents.send('menu:refresh') },
       ],
     },
     ...(isMac ? [{ role: 'editMenu' }] : []),

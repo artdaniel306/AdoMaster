@@ -23,6 +23,7 @@ AdoMaster 是 Azure DevOps（ADO）的 Iteration / Work Item 檢視工具，也�
 - **收合側欄**：按側欄右上角的 « 或 **Ctrl + B**。
 - 側欄寬度可以拖曳右邊緣調整。
 - 右上角的「**不含子 Iteration**」：勾選時只看選取的 Iteration 本身，不包含它底下的子 Iteration。
+- **重新同步 Work Item 狀態**：按 **F5** 或選單「檢視 → 重新同步 Work Item 狀態」，重新向 ADO 查詢目前分頁（Requirement 流程 / Work Items）的狀態；另一個分頁會在下次切換過去時重新查詢。有對話框開著時按 F5 不會動作。
 
 ## Work Items 分頁
 
