@@ -180,6 +180,13 @@ Creating the default Task, updating the Requirement state (closing it also close
     - stdout + stderr are streamed (`localDeploy:log`); can run in the background like UpAgent release; cancel = `taskkill /T`; one at a time.
     - Forced checks skip it.
 
+### Skip (略過)
+- In the **current** deploy stage, an unchecked, clickable SaaS / Local shows a「⏭ 略過」link (`skipLink` in `flow-deploy.js`) for a one-off skip (e.g. Local test env not deployed this time).
+  - After `confirm-dialog.js`, `flow:skipDeploy` (`requirementFlow.skipDeployCheck`) sets the check plus `<stage>.<saas|local>Skipped: true` (`deploySkippedKey` in `shared/flow-rules.js`); requires Confirm Commit, refused for `noRepoChange`.
+  - **No merge** into the env branch, no Pipeline wait, no Local deploy, no UpAgent release (so a later stage may still need the full release).
+  - The checkbox label shows「（已略過）」. Unchecking (normal, forced, or `setCommits` clearing the stage's checks on a changed commit) also deletes the `Skipped` flag; `flow:setCheck` refuses `*Skipped` keys.
+  - Other stages don't show the link — they already have the forced jump-stage check.
+
 ## Checkbox behavior
 - Flow checkboxes (`flowCheck`) react only to clicks on the checkbox itself (the text is a `<span>`, not a `<label>`).
   - In the current (orange) stage a click runs its normal logic (dialogs, merge check…).

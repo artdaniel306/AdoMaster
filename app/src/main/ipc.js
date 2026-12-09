@@ -44,6 +44,7 @@ function registerIpcHandlers() {
   ipcMain.handle('flow:updateState', (_e, params) => requirementFlow.updateRequirementStateInAdo(params));
   ipcMain.handle('flow:loadState', () => flowState.loadFlowState());
   ipcMain.handle('flow:setCheck', (_e, params) => requirementFlow.setFlowCheck(params));
+  ipcMain.handle('flow:skipDeploy', (_e, params) => requirementFlow.skipDeployCheck(params));
   ipcMain.handle('flow:setPlan', (_e, params) => requirementFlow.setPlan(params));
   ipcMain.handle('flow:setCommits', (_e, params) => requirementFlow.setCommits(params));
   ipcMain.handle('flow:setTestRecord', (_e, params) => testRecord.saveTestRecord(params));

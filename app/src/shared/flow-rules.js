@@ -17,6 +17,7 @@
  *   <stage>.localDeploy: { repoKey: { forCommit, commit, image, tar, remoteHost, deployedAt } }
  *                                          勾 Local 時 Local 佈版（shell/Deploy-Local.ps1）成功的紀錄
  *                                          （forCommit = 當時的 Confirm Commit；commit = 實際 build 的環境 branch commit）
+ *   <stage>.<saas|local>Skipped: true      該 SaaS / Local 這次略過（勾起但沒有 merge、沒有佈版）
  *   <checkKey>: true                       其他 checkbox（SaaS / Local、測試完成…）
  */
 
@@ -57,6 +58,13 @@ export const commitsForcedKey = (stage) => `${stage}.commitsForced`;
 export const localDeployKey = (stage) => `${stage}.localDeploy`;
 /** 佈版階段的 SaaS / Local checkbox key（testDeploy.saas、testDeploy.local…） */
 export const deployCheckKeys = (stage) => Object.keys(TARGET_LABEL).map((t) => `${stage}.${t}`);
+/** 是否為佈版階段的 SaaS / Local checkbox key */
+export const isDeployCheckKey = (key) => COMMIT_STAGES.some((s) => deployCheckKeys(s).includes(key));
+/**
+ * 佈版階段的 SaaS / Local「這次略過」的旗標 key（testDeploy.localSkipped…）：
+ * 勾起但沒有 merge 進環境 branch、也沒有佈版（只能由 requirementFlow.skipDeployCheck 寫入，取消勾選時一併清除）
+ */
+export const deploySkippedKey = (checkKey) => `${checkKey}Skipped`;
 /** 佈版階段 → 環境（test / prod；config.json 的 localDeploy.repos.<repo>.<test|prod>、UpAgent 資料庫代號…） */
 export const DEPLOY_ENV = { testDeploy: 'test', prodDeploy: 'prod' };
 /** 環境 → 佈版階段（不是 test / prod 時回傳 null） */

@@ -95,6 +95,14 @@ AdoMaster 是 Azure DevOps（ADO）的 Iteration / Work Item 檢視工具，也�
   - commit 沒變（例如只是改成較長的縮寫）則不影響勾選。
   - 其他階段的勾選（例如「測試 / 檢核完成」）不會自動取消，需要重新測試時請自行取消勾選。
 
+### 略過某個環境的佈版
+
+有時候某個環境這次不需要佈版（例如只有 Local 測試環境不佈版），可以在進行中的佈版階段點 SaaS / Local 旁的「**⏭ 略過**」：
+
+- 確認後會直接勾起，格子顯示「Local（已略過）」。
+- 略過時**不會 merge 進環境 branch**、不會佈版，也不會執行 UpAgent 發佈。
+- 之後要補佈版：取消勾選，再照一般流程重新勾選。Confirm Commit 改成不同的 commit 時，略過的勾選也會一併取消。
+
 ### 佈版前的 merge
 
 勾選 SaaS / Local 前會先檢查：確認的 commit 是否都已進入該 repository 的環境 branch（測試環境 branch / 正式環境 branch）。

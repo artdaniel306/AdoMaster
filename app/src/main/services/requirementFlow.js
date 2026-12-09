@@ -22,6 +22,9 @@ const {
   commitsCover,
   commitsConfirmed,
   deployCheckKeys,
+  isDeployCheckKey,
+  deploySkippedKey,
+  noRepoChange,
   sameCommits,
   upagentReleasePlan,
   releaseTargetOf,
@@ -209,11 +212,11 @@ async function setFlowCheck({ id, key, value, force = false } = {}) {
       }
     });
   }
-  if (key.startsWith(PLAN_KEY) || key.endsWith('.commits') || key.endsWith('.localDeploy') || forcedStage || key === TEST_RECORD_KEY || key === UPAGENT_RELEASE_KEY || key === UPAGENT_RELEASE_HISTORY_KEY) throw new Error('參數錯誤');
+  if (key.startsWith(PLAN_KEY) || key.endsWith('.commits') || key.endsWith('.localDeploy') || key.endsWith('Skipped') || forcedStage || key === TEST_RECORD_KEY || key === UPAGENT_RELEASE_KEY || key === UPAGENT_RELEASE_HISTORY_KEY) throw new Error('參數錯誤');
   if (force) {
     return updateRequirementState(id, (checks) => {
       if (value) checks[key] = true;
-      else delete checks[key];
+      else uncheck(checks, key);
     });
   }
   const stage = deployStageOf(key);
@@ -235,7 +238,30 @@ async function setFlowCheck({ id, key, value, force = false } = {}) {
       if (upagentReleasePlan(checks, stage, releaseTargetOf(key))) throw new Error('請先完成 UpAgent 發佈');
     }
     if (value) checks[key] = true;
-    else delete checks[key];
+    else uncheck(checks, key);
+  });
+}
+
+/** 取消勾選：佈版階段的 SaaS / Local 連同「略過」旗標一併清除 */
+function uncheck(checks, key) {
+  delete checks[key];
+  delete checks[deploySkippedKey(key)];
+}
+
+/**
+ * 進行中的佈版階段「略過」SaaS / Local（例：這次 Local 測試環境不佈版）：
+ * 直接勾起並記錄 `<key>Skipped`，不 merge 進環境 branch、不佈版、不做 UpAgent 發佈。
+ * 之後要補佈版：取消勾選（旗標一併清除）再依一般流程勾選。
+ */
+async function skipDeployCheck({ id, key } = {}) {
+  if (!Number.isInteger(id) || typeof key !== 'string' || !isDeployCheckKey(key)) throw new Error('參數錯誤');
+  const stage = deployStageOf(key);
+  return updateRequirementState(id, (checks) => {
+    if (!commitsConfirmed(checks, stage)) throw new Error('請先完成 Confirm Commit');
+    if (noRepoChange(checks)) throw new Error('未修改 repository，不需佈版');
+    if (checks[key]) throw new Error('已勾選，不需略過');
+    checks[key] = true;
+    checks[deploySkippedKey(key)] = true;
   });
 }
 
@@ -327,7 +353,7 @@ async function setCommits({ id, stage, commits } = {}) {
       throw new Error('規劃的 repository 已變更，請重新開啟後再確認');
     }
     const prev = checks[commitsKey(stage)];
-    if (prev && !sameCommits(prev, normalized)) for (const k of deployCheckKeys(stage)) delete checks[k];
+    if (prev && !sameCommits(prev, normalized)) for (const k of deployCheckKeys(stage)) uncheck(checks, k);
     checks[commitsKey(stage)] = normalized;
     delete checks[commitsForcedKey(stage)]; // 已填入實際 commit，不再是跳階段勾起
   });
@@ -340,6 +366,7 @@ module.exports = {
   createDefaultTask,
   updateRequirementStateInAdo,
   setFlowCheck,
+  skipDeployCheck,
   setPlan,
   setCommits,
   deployMergeStatus,

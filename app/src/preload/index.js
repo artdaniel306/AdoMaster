@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('api', {
   updateRequirementState: (id, state) => ipcRenderer.invoke('flow:updateState', { id, state }),
   loadFlowState: () => ipcRenderer.invoke('flow:loadState'),
   setFlowCheck: (id, key, value, force = false) => ipcRenderer.invoke('flow:setCheck', { id, key, value, force }),
+  /** 略過佈版階段的 SaaS / Local（直接勾起，不 merge、不佈版） */
+  skipDeployCheck: (id, key) => ipcRenderer.invoke('flow:skipDeploy', { id, key }),
   setPlan: (id, repos, migration, note) =>
     ipcRenderer.invoke('flow:setPlan', { id, repos, migration, note }),
   setCommits: (id, stage, commits) => ipcRenderer.invoke('flow:setCommits', { id, stage, commits }),

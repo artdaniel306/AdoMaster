@@ -647,3 +647,5 @@ td.stage-split { padding: 0; height: 1px; }
 #customer-images-dialog [hidden] { display: none !important; }
 .ci-mono { font: 12px Consolas, "Courier New", monospace; }
 .ci-subject { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deploy-check { display: flex; align-items: center; gap: 8px; }
+.skip-link { font-size: 11px; }

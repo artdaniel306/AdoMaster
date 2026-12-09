@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, cleanError } from './api.js';
 import { el } from './dom.js';
 import { createMergeDialog } from './merge-dialog.js';
 import { createDeployDialog } from './deploy-dialog.js';
@@ -17,6 +17,7 @@ import {
   releaseDbKey,
   releaseTargetOf,
   localDeployKey,
+  deploySkippedKey,
 } from '../../shared/flow-rules.js';
 
 /**
@@ -167,6 +168,37 @@ export function createFlowDeploy(ctx) {
     ctx.update(req);
   }
 
+  /**
+   * 進行中佈版階段的「略過」：確認後直接勾起 SaaS / Local 並記錄為略過（不 merge 進環境 branch、不佈版、不做 UpAgent 發佈）。
+   */
+  function skipLink(req, stage, key, text) {
+    const btn = el('button', 'btn-link skip-link', '⏭ 略過');
+    btn.type = 'button';
+    btn.title = `這次不佈版${stage.label}的 ${text}，直接勾起`;
+    btn.addEventListener('click', async () => {
+      const ok = await confirmDialog.open({
+        title: `略過 ${stage.label} ${text}`,
+        req,
+        message:
+          `確定這次略過「${stage.label}」的 ${text} 嗎？\n\n` +
+          `會直接勾起 ${text}，不會 merge 進環境 branch、不會佈版，也不會執行 UpAgent 發佈。\n` +
+          '之後要補佈版：取消勾選後再重新勾選。',
+        okLabel: '略過並勾起',
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        ctx.setChecks(req.id, await api.skipDeployCheck(req.id, key));
+        ctx.update(req);
+      } catch (err) {
+        statusEl.className = 'status error';
+        statusEl.textContent = `略過失敗：${cleanError(err)}`;
+        btn.disabled = false;
+      }
+    });
+    return btn;
+  }
+
   /** 佈版流程進行中時，在 SaaS 底下顯示狀態，點擊重新開啟佈版 dialog */
   function deployStatusLine(req, stage) {
     const text = deployDialog.statusOf(req.id, stage.key);
@@ -244,18 +276,25 @@ export function createFlowDeploy(ctx) {
     const deploying = deployDialog.statusOf(req.id, stage.key);
     const releasing = releaseDialog.statusOf(req.id, stage.key);
     const localDeploying = localDialog.statusOf(req.id, stage.key);
+    const isCurrent = stage.key === req.stage;
     // 已勾選的仍可取消，避免 commit 變更後卡住
-    box.append(
-      ...stage.checks.map(([k, label]) =>
-        ctx.checkbox(
-          req,
-          stage,
-          k,
-          label,
-          s[k] ? '' : releasing ? 'UpAgent 發佈進行中' : k === saasKey(stage) && deploying ? '佈版流程進行中' : k !== saasKey(stage) && localDeploying ? 'Local 佈版進行中' : reason
-        )
-      )
-    );
+    for (const [k, label] of stage.checks) {
+      const disabledReason = s[k]
+        ? ''
+        : releasing
+          ? 'UpAgent 發佈進行中'
+          : k === saasKey(stage) && deploying
+            ? '佈版流程進行中'
+            : k !== saasKey(stage) && localDeploying
+              ? 'Local 佈版進行中'
+              : reason;
+      const skipped = s[k] && s[deploySkippedKey(k)];
+      const row = el('div', 'deploy-check');
+      row.append(ctx.checkbox(req, stage, k, skipped ? `${label}（已略過）` : label, disabledReason));
+      // 只在進行中階段、尚未勾選且可以勾選時提供「略過」（其他階段已有跳階段勾選）
+      if (isCurrent && !s[k] && !disabledReason) row.append(skipLink(req, stage, k, label));
+      box.append(row);
+    }
     const line = deployStatusLine(req, stage);
     if (line) box.append(line);
     const localLine = localStatusLine(req, stage);
