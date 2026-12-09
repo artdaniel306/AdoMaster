@@ -62,7 +62,7 @@ function parseGraph(text) {
  * @param fetch 先 `git fetch --all`（失敗不中斷，改回傳 fetchError，以本機資料繪製）
  * @param all   true = 不排除已進 prodBranch 的 commit（最多 GRAPH_LIMIT 筆）
  * @returns {{ repo, branch, refs, base, all, fetched, fetchError, truncated, lines: [{ graph, commit? }] }}
- *   commit = { full, short, subject, author, date, relDate, refs: [branch 名稱], boundary, onFeature }
+ *   commit = { full, short, subject, author, date, shortDate, refs: [branch 名稱], boundary, onFeature }
  */
 async function branchGraph({ repo, branch, fetch = false, all = false } = {}) {
   if (typeof repo !== 'string' || typeof branch !== 'string' || !branch.trim()) throw new Error('參數錯誤');
@@ -108,10 +108,10 @@ async function branchGraph({ repo, branch, fetch = false, all = false } = {}) {
     r.path,
     [
       '-c', 'log.showSignature=false',
-      'log', '--graph', '--color=always', '--date-order', '--boundary',
+      'log', '--graph', '--color=always', '--date-order', '--boundary', '--date=format-local:%Y-%m-%d %H:%M',
       `--max-count=${GRAPH_LIMIT}`,
       ...tips.map((ref) => `--decorate-refs=${ref}`),
-      '--format=%x01%m%x02%H%x02%h%x02%s%x02%an%x02%ci%x02%cr%x02%D',
+      '--format=%x01%m%x02%H%x02%h%x02%s%x02%an%x02%ci%x02%cd%x02%D',
       ...tips, ...not, '--',
     ],
     30_000
@@ -127,13 +127,13 @@ async function branchGraph({ repo, branch, fetch = false, all = false } = {}) {
       result.lines.push({ graph });
       continue;
     }
-    const [mark, full, short, subject, author, date, relDate, deco] = line.slice(i + 1).split('\x02');
+    const [mark, full, short, subject, author, date, shortDate, deco] = line.slice(i + 1).split('\x02');
     const boundary = mark === '-';
     if (!boundary) count++;
     result.lines.push({
       graph,
       commit: {
-        full, short, subject, author, date, relDate, boundary,
+        full, short, subject, author, date, shortDate, boundary,
         onFeature: onFeature.has(full),
         refs: (deco || '').split(', ').map((d) => nameByShort.get(d.replace(/^HEAD -> /, ''))).filter(Boolean),
       },

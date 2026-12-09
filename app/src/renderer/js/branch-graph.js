@@ -87,7 +87,7 @@ export function createBranchGraph({ repo, branch, onPick }) {
         info.append(...c.refs.map((name) => branchChip(name, data)));
         if (!c.onFeature && !c.boundary) info.append(el('span', 'bg-off', `未進 ${branch}`));
         info.append(el('span', 'bg-subject', c.subject));
-        row.append(hash, info, el('span', 'bg-meta', `${c.author} · ${c.relDate}`));
+        row.append(hash, info, el('span', 'bg-meta', `${c.author} · ${c.shortDate}`));
         row.title = [
           c.full,
           c.subject,
