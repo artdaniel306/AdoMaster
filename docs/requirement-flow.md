@@ -32,10 +32,10 @@ Read this before changing anything under the flow:
   - Implement is done when all children are Tested by Dev / Resolved / Closed (that cell turns green even while the stage is current).
   - The stage advances only when Implement and Plan (規劃) are both done.
 - Steps other than Pending/Implement are checkboxes stored locally in `data/requirement_flow_state.json` (`{ "<reqId>": { "<checkKey>": true } }`, via `flow:loadState` / `flow:setCheck`).
-  - Nothing in these steps is written back to ADO.
+  - Nothing in these steps is written back to ADO, except the deploy stages' env tags (below).
 
 ## Writes to ADO
-Creating the default Task, updating the Requirement state (closing it also closes its child Tasks) and 記錄問題 (creating a Bug, see Test record) are the **only** flow actions that write to ADO
+Creating the default Task, updating the Requirement state (closing it also closes its child Tasks), 記錄問題 (creating a Bug, see Test record) and the deploy **env tags** are the **only** flow actions that write to ADO
 (outside the flow, the Work Item content dialog's「提醒 Commit」adds a comment @-mentioning the assignee via `remind_commit.py`; each reminder is logged as an event in `data/reminders.json` by `services/reminders.js`, listed in menu「開發指標 → 流程提醒…」)
 (the UpAgent release writes to GitHub / Azure Blob / PostgreSQL; pipelines are only read; deploys are triggered by the git push).
 - **Default Task**: while a Requirement is Pending, its Pending cell shows「安排預設 Task」.
@@ -47,6 +47,11 @@ Creating the default Task, updating the Requirement state (closing it also close
   - When it differs from the current state (case-insensitive) the chip is highlighted (`state-mismatch`) and shows `current → expected`.
   - Clicking it runs `flow:updateState` → `update_state.py` (PATCH `System.State`; Reason left to ADO's default) and updates `req.state` in place.
   - Updating to **Closed** passes `--close-child-tasks`: every child **Task** not already Closed / Removed is set to Closed first (other child types untouched); only if all succeed is the Requirement closed. Result `closedTasks` updates those children in place. A failure leaves already-closed Tasks closed — clicking again skips them.
+
+- **Env tags**: a deploy stage's SaaS / Local that is checked **and not skipped** (`deployedEnvTags` in `shared/flow-rules.js`) puts a tag on the Requirement — `env:Test_SaaS` / `env:Test_Local` / `env:Prod_SaaS` / `env:Prod_Local` (`deployEnvTag`).
+  - `requirementFlow.updateWithEnvTags` dry-runs the state mutation on a copy, and when the deployed set changes runs `update_tags.py` (`ado.work_items.update_tags`: case-insensitive, `test /rev` optimistic lock, no PATCH when nothing changes) **before** writing the local state — a tag failure leaves the check unchanged (retryable).
+  - Used by the normal SaaS / Local check, any uncheck (normal or forced), `setCommits` clearing the stage's checks (changed commit / 取消確認) and unchecking a forced Confirm Commit.
+  - Not tagged: 略過 (`skipDeployCheck`) and forced (jump-stage) checks — nothing was actually deployed by the app.
 
 ## Repos settings
 - All repo settings live in the `repos` section of `data/config.json`:

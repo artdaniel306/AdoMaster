@@ -60,11 +60,12 @@ AdoMaster 是 Azure DevOps（ADO）的 Iteration / Work Item 檢視工具，也�
 
 ### 會寫回 ADO 的操作
 
-整個流程只有三個動作會寫入 ADO，其餘勾選都只存在本機的 `data/requirement_flow_state.json`（另外內容視窗的「提醒 Commit」會在 Work Item 新增留言）：
+整個流程只有以下動作會寫入 ADO，其餘勾選都只存在本機的 `data/requirement_flow_state.json`（另外內容視窗的「提醒 Commit」會在 Work Item 新增留言）：
 
 1. **安排預設 Task**：在 Requirement 底下建立一個**同名**的 Task，Area / Iteration 沿用 Requirement；Description 在對話框中填寫。
 2. **更新狀態**：狀態標籤顯示「目前 → 應有狀態」並以醒目色標示時，點擊它會把 ADO 狀態更新成應有狀態（有人被指派 → Active；開發完成 → Resolved；整個流程完成 → Closed）。更新成 Closed 時，會先把底下尚未關閉的子 Task 也一併改成 Closed。
 3. **記錄問題**：測試與檢核欄的「🐞 記錄問題」在 Requirement 底下建立 Bug（見下方「記錄問題」）。
+4. **環境 tag**：佈版階段的 SaaS / Local 有實際佈版並勾起時，會在 Requirement 加上 tag `env:Test_SaaS` / `env:Test_Local` / `env:Prod_SaaS` / `env:Prod_Local`；取消勾選（包括 Confirm Commit 改成不同 commit 或取消確認造成的取消勾選）時會拿掉。「⏭ 略過」與跳階段勾選不會加上 tag。tag 更新失敗時勾選不會變更，可以再試一次。
 
 ### 開發欄
 

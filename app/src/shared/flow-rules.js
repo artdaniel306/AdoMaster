@@ -65,6 +65,20 @@ export const isDeployCheckKey = (key) => COMMIT_STAGES.some((s) => deployCheckKe
  * 勾起但沒有 merge 進環境 branch、也沒有佈版（只能由 requirementFlow.skipDeployCheck 寫入，取消勾選時一併清除）
  */
 export const deploySkippedKey = (checkKey) => `${checkKey}Skipped`;
+/**
+ * 佈版階段的 SaaS / Local 實際佈版（勾起且不是略過）時，在 ADO 的 Requirement 加上的 tag（取消勾選時拿掉）：
+ * testDeploy.saas → env:Test_SaaS、prodDeploy.local → env:Prod_Local…
+ */
+const ENV_TAG_STAGE = { testDeploy: 'Test', prodDeploy: 'Prod' };
+export const deployEnvTag = (checkKey) => {
+  const [stage, target] = checkKey.split('.');
+  return `env:${ENV_TAG_STAGE[stage]}_${TARGET_LABEL[target]}`;
+};
+/** 目前實際佈版（勾起且不是略過）的佈版 checkbox 對應的 env tag */
+export const deployedEnvTags = (checks) =>
+  COMMIT_STAGES.flatMap(deployCheckKeys)
+    .filter((k) => checks[k] && !checks[deploySkippedKey(k)])
+    .map(deployEnvTag);
 /** 佈版階段 → 環境（test / prod；config.json 的 localDeploy.repos.<repo>.<test|prod>、UpAgent 資料庫代號…） */
 export const DEPLOY_ENV = { testDeploy: 'test', prodDeploy: 'prod' };
 /** 環境 → 佈版階段（不是 test / prod 時回傳 null） */

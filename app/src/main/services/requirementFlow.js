@@ -24,6 +24,7 @@ const {
   deployCheckKeys,
   isDeployCheckKey,
   deploySkippedKey,
+  deployedEnvTags,
   noRepoChange,
   sameCommits,
   upagentReleasePlan,
@@ -33,6 +34,29 @@ const {
 } = require('../../shared/flow-rules.js');
 
 const NOTE_MAX = 2000;
+
+/**
+ * 會變動佈版 SaaS / Local 勾選的寫入：先以目前狀態試算 mutate（驗證失敗直接丟錯），
+ * 實際佈版（勾起且非略過）的集合有變時，先在 ADO 的 Requirement 加上 / 拿掉 env tag（update_tags.py），成功後才寫入本機狀態。
+ * tag 更新失敗 → 勾選不變（可重試）。
+ */
+async function updateWithEnvTags(id, mutate) {
+  const before = (await loadFlowState())[id] || {};
+  const after = structuredClone(before);
+  mutate(after);
+  const [was, now] = [deployedEnvTags(before), deployedEnvTags(after)];
+  const add = now.filter((t) => !was.includes(t));
+  const remove = was.filter((t) => !now.includes(t));
+  if (add.length || remove.length) {
+    const args = ['--id', String(id), ...add.flatMap((t) => ['--add', t]), ...remove.flatMap((t) => ['--remove', t])];
+    try {
+      await runScriptJson('update_tags.py', args);
+    } catch (err) {
+      throw new Error(`更新 Azure DevOps 的 tag 失敗（${[...add.map((t) => `+${t}`), ...remove.map((t) => `-${t}`)].join('、')}）：${err.message || err}`);
+    }
+  }
+  return updateRequirementState(id, mutate);
+}
 const deployStageOf = (key) => COMMIT_STAGES.find((s) => key.startsWith(`${s}.`));
 
 /** 執行 get_requirement_flow.py 取得指定 Iteration 的 Requirement 與其子項目。 */
@@ -201,7 +225,8 @@ async function setFlowCheck({ id, key, value, force = false } = {}) {
   if (!Number.isInteger(id) || typeof key !== 'string' || !/^[\w.]+$/.test(key)) throw new Error('參數錯誤');
   const forcedStage = COMMIT_STAGES.find((s) => key === commitsForcedKey(s));
   if (force && (key === PLAN_KEY || forcedStage)) {
-    return updateRequirementState(id, (checks) => {
+    // 取消跳階段的 Confirm Commit 會清掉該階段的 SaaS / Local → 一併拿掉 env tag
+    return updateWithEnvTags(id, (checks) => {
       if (key === PLAN_KEY) {
         if (value) checks[PLAN_KEY] = true;
         else for (const k of PLAN_KEYS) delete checks[k];
@@ -214,10 +239,9 @@ async function setFlowCheck({ id, key, value, force = false } = {}) {
   }
   if (key.startsWith(PLAN_KEY) || key.endsWith('.commits') || key.endsWith('.localDeploy') || key.endsWith('Skipped') || forcedStage || key === TEST_RECORD_KEY || key === UPAGENT_RELEASE_KEY || key === UPAGENT_RELEASE_HISTORY_KEY) throw new Error('參數錯誤');
   if (force) {
-    return updateRequirementState(id, (checks) => {
-      if (value) checks[key] = true;
-      else uncheck(checks, key);
-    });
+    // 跳階段勾起沒有實際佈版 → 不加 env tag；取消勾選則拿掉
+    if (value) return updateRequirementState(id, (checks) => { checks[key] = true; });
+    return updateWithEnvTags(id, (checks) => uncheck(checks, key));
   }
   const stage = deployStageOf(key);
   let verifiedCommits = null;
@@ -230,7 +254,7 @@ async function setFlowCheck({ id, key, value, force = false } = {}) {
     if (pending.length) throw new Error(`尚未 merge 進環境 branch：${pending.map((x) => `${x.repo} → ${x.envBranch}`).join('、')}`);
     verifiedCommits = JSON.stringify(status.commits);
   }
-  return updateRequirementState(id, (checks) => {
+  return updateWithEnvTags(id, (checks) => {
     if (value && stage) {
       if (!commitsConfirmed(checks, stage)) throw new Error('請先完成 Confirm Commit');
       if (JSON.stringify(checks[commitsKey(stage)] || {}) !== verifiedCommits) throw new Error('Confirm Commit 已變更，請重新勾選');
@@ -324,7 +348,7 @@ async function setPlan({ id, repos, migration, note } = {}) {
 async function setCommits({ id, stage, commits } = {}) {
   if (!Number.isInteger(id) || !COMMIT_STAGES.includes(stage)) throw new Error('參數錯誤');
   if (commits == null) {
-    return updateRequirementState(id, (checks) => {
+    return updateWithEnvTags(id, (checks) => {
       for (const k of Object.keys(checks)) if (k.startsWith(`${stage}.`)) delete checks[k];
     });
   }
@@ -348,7 +372,8 @@ async function setCommits({ id, stage, commits } = {}) {
   const missing = results.filter((r) => !r.ok);
   if (missing.length) throw new Error(missing.map((r) => r.message).join('；'));
 
-  const saved = await updateRequirementState(id, (checks) => {
+  // commit 有變 → 該階段的 SaaS / Local 取消勾選，一併拿掉 env tag
+  const saved = await updateWithEnvTags(id, (checks) => {
     if (JSON.stringify(checks[PLAN_REPOS_KEY] || {}) !== JSON.stringify(repos)) {
       throw new Error('規劃的 repository 已變更，請重新開啟後再確認');
     }

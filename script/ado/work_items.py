@@ -342,6 +342,42 @@ def update_state(cfg, item_id, state):
     return api_request(url, cfg["pat"], ops, content_type="application/json-patch+json", method="PATCH")
 
 
+def split_tags(value):
+    """System.Tags（"a; b"）→ ['a', 'b']"""
+    return [t.strip() for t in str(value or "").split(";") if t.strip()]
+
+
+def update_tags(cfg, item_id, add=(), remove=()):
+    """在 Work Item 的 System.Tags 加上 add、拿掉 remove（ADO 的 tag 不分大小寫）。
+
+    以 rev 做樂觀鎖（PATCH 前 test /rev），避免覆蓋同時間別人改的 tag。
+    回傳 (Work Item, 實際加上的 tag, 實際拿掉的 tag)；都沒有變動時不送 PATCH。
+    """
+    found = get_work_items(cfg, [item_id])
+    if not found:
+        raise AdoError(f"[錯誤] 找不到 Work Item #{item_id}（或沒有權限）")
+    item = found[0]
+    tags = split_tags(item.get("fields", {}).get("System.Tags"))
+    drop = {t.lower() for t in remove}
+    kept = [t for t in tags if t.lower() not in drop]
+    removed = [t for t in tags if t.lower() in drop]
+    have = {t.lower() for t in kept}
+    added = []
+    for t in add:
+        if t.lower() not in have:
+            have.add(t.lower())
+            added.append(t)
+    if not added and not removed:
+        return item, [], []
+    ops = [
+        {"op": "test", "path": "/rev", "value": item["rev"]},
+        {"op": "add", "path": "/fields/System.Tags", "value": "; ".join(kept + added)},
+    ]
+    url = api_url(cfg, f"wit/workitems/{int(item_id)}")
+    item = api_request(url, cfg["pat"], ops, content_type="application/json-patch+json", method="PATCH")
+    return item, added, removed
+
+
 # 關閉子 Task 時略過的狀態（小寫比對）
 CLOSE_SKIP_STATES = {"closed", "removed"}
 
