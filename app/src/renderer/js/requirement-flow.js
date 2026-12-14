@@ -2,6 +2,7 @@ import { api, cleanError } from './api.js';
 import { $, el } from './dom.js';
 import { createConfirmDialog } from './confirm-dialog.js';
 import { workItemLink } from './description-dialog.js';
+import { copyWorkItemButton } from './work-item-copy.js';
 import { loadRepos, repoTag } from './repos.js';
 import { STAGES, DONE, allDevDone, activeKids, computeStage, stageIndex } from './flow-stages.js';
 import { createFlowCells } from './flow-cells.js';
@@ -192,7 +193,7 @@ export function createRequirementFlowView() {
 
     const head = el('td', 'req-col');
     const top = el('div', 'req-top');
-    top.append(workItemLink(`#${req.id}`, req), cells.stateChip(req));
+    top.append(workItemLink(`#${req.id}`, req), cells.stateChip(req), copyWorkItemButton(req));
     const stageName = req.stage === DONE.key ? DONE.label : STAGES[curIdx].label;
     head.append(top, el('div', 'req-title', req.title));
     // 規劃 選的 repository：以代表色標示，一眼看出此需求動到哪些 repository

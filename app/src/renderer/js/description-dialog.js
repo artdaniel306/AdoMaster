@@ -1,6 +1,7 @@
 import { api, cleanError } from './api.js';
 import { $, el } from './dom.js';
 import { createConfirmDialog } from './confirm-dialog.js';
+import { copyWorkItemButton } from './work-item-copy.js';
 
 /**
  * Work Item 內容 dialog：
@@ -35,6 +36,7 @@ function createDescriptionDialog() {
   const remindBtn = $('ds-remind');
   const confirmDialog = createConfirmDialog();
   let url = '';
+  let copyBtn = null;
   let current = null; // 目前顯示的 Work Item
   let seq = 0; // 每次開啟遞增；舊請求晚回來時不覆蓋目前的內容
 
@@ -99,6 +101,10 @@ function createDescriptionDialog() {
     current = item;
     url = item.webUrl || '';
     titleEl.textContent = `${item.type || ''} #${item.id} ${item.title || ''}`.trim();
+    const btn = copyWorkItemButton(item);
+    if (copyBtn) copyBtn.replaceWith(btn);
+    else titleEl.after(btn);
+    copyBtn = btn;
     metaEl.textContent = `狀態：${item.state || '—'} · 指派：${item.assignedTo || '—'}`;
     const field = BODY_FIELD[item.type] || DEFAULT_BODY_FIELD;
     const body = item[field.key];

@@ -1,6 +1,7 @@
 import { api, cleanError } from './api.js';
 import { $, el } from './dom.js';
 import { workItemLink } from './description-dialog.js';
+import { copyWorkItemButton } from './work-item-copy.js';
 
 function fmtDate(v) {
   return v ? String(v).slice(0, 16).replace('T', ' ') : '';
@@ -29,8 +30,8 @@ export function createWorkItemsView() {
 
   function renderRow(i) {
     const tr = el('tr');
-    const idCell = el('td');
-    idCell.append(workItemLink(String(i.id), i));
+    const idCell = el('td', 'nowrap');
+    idCell.append(workItemLink(String(i.id), i), copyWorkItemButton(i));
     const typeCell = el('td', null, i.type);
     typeCell.dataset.type = i.type;
     const stateCell = el('td');

@@ -7,6 +7,7 @@ import { createTestDialog } from './test-dialog.js';
 import { createBugDialog } from './bug-dialog.js';
 import { createUpagentConnectionDialog, currentUpagentConnection } from './upagent-connection-dialog.js';
 import { workItemLink } from './description-dialog.js';
+import { copyWorkItemButton } from './work-item-copy.js';
 import { repoTag } from './repos.js';
 import { activeKids, isDevDone, stateClass, expectedState, sameState } from './flow-stages.js';
 import {
@@ -348,7 +349,7 @@ export function createFlowCells(ctx) {
     for (const c of kids) {
       const t = el('div', `task${isDevDone(c) ? ' dev-done' : ''}`);
       t.title = `${c.type} ${c.id}：${c.title}\n狀態：${c.state}\n指派：${c.assignedTo || '—'}`;
-      t.append(workItemLink(`${c.type === 'Task' ? '' : `${c.type} `}#${c.id}`, c), el('span', stateClass(c.state), c.state));
+      t.append(workItemLink(`${c.type === 'Task' ? '' : `${c.type} `}#${c.id}`, c), el('span', stateClass(c.state), c.state), copyWorkItemButton(c));
       list.append(t);
     }
     box.append(head, list);
