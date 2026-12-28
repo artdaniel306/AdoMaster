@@ -95,6 +95,7 @@ export const LOCAL_STEP_TEXT = {
   Source: '切到環境 branch',
   Env: '套用環境 .env',
   PreBuild: '前置指令',
+  AgentUi: '打包 Agent UI',
   Build: 'Build image tar',
   Push: 'docker load + push',
   Deploy: 'ssh 更新 container',

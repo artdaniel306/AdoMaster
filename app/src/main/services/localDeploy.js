@@ -31,6 +31,7 @@ const {
  *   envFile（通常放在 test / prod 子物件）：build 前複製到 projectDir\<envTarget>（預設 .env），讓測試 / 正式環境各用自己的 env；
  *   相對路徑以 data/local_deploy_env/ 為準（匯出本地資料會包含這個資料夾）。
  *   envTarget：projectDir 內的相對路徑，例如 crmappui 的 Dockerfile 用 buildArgs ENV_R1 挑 deploy/ 下的檔案 → "deploy/env-art-test"（/ 或 \ 都可以）。
+ *   upagentDir：upagent 的部署專用 clone；crmappui 的 env 檔有設定 VUE_APP_AGENT_UI_URL=/agent-ui/… 時，腳本會切到 upagent 的環境 branch 打包 Agent UI。
  *
  * 成功的 repository 記在流程狀態的 `<stage>.localDeploy`，失敗重試時預設只跑尚未成功的。
  * 一次只能執行一個佈版（整個 app 共用）。腳本的 stdout / stderr 即時以 'localDeploy:log' 事件送給 renderer。
@@ -102,6 +103,7 @@ function buildTarget(section, config, repo, stage, env) {
     remoteHost: str(s.remoteHost),
     hostPort: str(s.hostPort),
     projectDir,
+    upagentDir: str(s.upagentDir),
     error,
   };
 }
@@ -166,7 +168,7 @@ async function runScript(t, { env, rebuild, signal, log, onStep }) {
   log(t.startLine || `▶ ${t.label}：Local 佈版到 ${t.remoteHost}（${t.envBranch}）`);
   try {
     return await withPathLock(
-      [t.projectDir],
+      [t.projectDir, t.upagentDir],
       () =>
         runPowerShellLines('Deploy-Local.ps1', args, {
           stderr: true, // docker / git 的進度輸出在 stderr
@@ -174,7 +176,7 @@ async function runScript(t, { env, rebuild, signal, log, onStep }) {
           onMarker: (kind, value) => kind === 'step' && onStep(value),
           signal,
         }),
-      { signal, onWait: () => log(`⏳ 等待 ${t.projectDir} 的其他 git 操作（例如同步 Repository）結束…`) },
+      { signal, onWait: () => log(`⏳ 等待 ${[t.projectDir, t.upagentDir].filter(Boolean).join('、')} 的其他 git 操作（例如同步 Repository）結束…`) },
     );
   } catch (err) {
     err.message = `${t.label}：${err.message}`;
@@ -298,6 +300,7 @@ async function customerTarget(repo, target, customer) {
     appName,
     platform: str(s.platform) || 'linux/arm64',
     projectDir,
+    upagentDir: str(s.upagentDir),
     envFile,
     envTarget,
     envRemoved: !envFile,

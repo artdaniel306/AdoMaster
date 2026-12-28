@@ -58,6 +58,7 @@
       },
       "crmappui": {
         "projectDir": "C:\\deploy\\crmappui_local",
+        "upagentDir": "C:\\deploy\\upagent",
         "appName": "crmappui",
         "platform": "linux/arm64",
         "network": "onprem-net",

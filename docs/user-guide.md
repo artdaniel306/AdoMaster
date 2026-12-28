@@ -162,6 +162,12 @@ push 環境 branch 會觸發 ADO Pipeline 自動佈版（在 Repository 設定�
 
 - 只有在 `data/config.json` 的 `localDeploy` 有設定的 repository 才會出現在佈版清單；預設勾選「這個階段還沒用目前的 Confirm Commit 佈版過」的 repository。全部取消勾選 = 略過佈版直接勾選。
 - 每個 repository 依序執行：啟動 Docker → 在**專用的佈版 clone** 切到 `origin/<環境 branch>`（不是開發用的 clone）→ PreBuild → Docker build 成 image tar → Push 到 registry → 以 ssh 到主機上重新啟動 container。遇到失敗就停止。
+- **UpAgent Web（crmappui）**：佈版 clone 的 `deploy/<env 檔>`（`buildArgs` 的 `ENV_R1`）設定下列兩行時，會先把 `upagentDir`（upagent 的佈版 clone）切到 upagent 的環境 branch（測試 = `testBranch`；正式與客戶環境 = `prodBranch`），打包 Agent UI 後一起放進 image；沒有設定時不打包。`__VERSION__` 會自動換成 upagent 的版本號，不會改到原本的 env 檔。upagent 有新的 commit 時會自動重新 build。
+
+  ```
+  VUE_APP_AGENT_UI_URL=/agent-ui/__VERSION__/agent-ui.js
+  VUE_APP_AGENT_UI_CLIENT=http
+  ```
 - **重新 build**：預設同一個 commit 已 build 過的 image tar（`data/local_deploy/`）會直接拿來推送、不重新 build。若改了佈版 clone 的設定或 build 參數，請勾選「重新 build」。
 - 可以按「背景執行」關閉視窗；「取消」會中止執行中的佈版。
 

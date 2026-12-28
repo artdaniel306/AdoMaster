@@ -168,6 +168,11 @@ Creating the default Task, updating the Requirement state (closing it also close
     - → **Env** (optional `envFile`: copy that environment's env file to `<projectDir>\<envTarget>` (default `.env`), so test / prod builds each get their own —
       crmapp's Dockerfile bakes `.env` into the image; crmappui's picks `deploy/${ENV_R1}` via `buildArgs`, so its `envTarget` is `deploy/env-art-test` / `deploy/env-art-prod` (`/` or `\` both work))
     - → **PreBuild** (optional `preBuild` via `cmd /c`, e.g. `armor.bat aarch64`)
+    - → **AgentUi** (only when `deploy/<ENV_R1>` sets `VUE_APP_AGENT_UI_URL=/agent-ui/<version>/agent-ui.js`; same rules as crmappui's `deploy/azure-pipelines.yml`):
+      check out `upagentDir` (dedicated upagent deploy clone) at `origin/<upagent testBranch>` (prod / customer: `prodBranch`, from `repos`) and run its `scripts/build-agent-ui.js` into `<projectDir>/agent-ui/<version>`.
+      - `__VERSION__` = upagent's `package.json` version; the filled-in env goes to a temporary `deploy/<ENV_R1>.agent-ui` passed as `ENV_R1` / `ENV_R2`, the original env file is never changed. Temp env and bundle are deleted after the build.
+      - upagent is fetched in **Source**; its commit + the Agent UI path are part of the tag hash, so a new upagent commit triggers a fresh build.
+      - Fails when `upagentDir` is missing, the upagent branch has no `scripts/build-agent-ui.js`, or crmappui's Dockerfile has no `COPY agent-ui/`. URL not set / full URL → skipped.
     - → **Build** (`docker buildx build --platform … --build-arg … -t <appName>:<env>-<sha10>[-<envFile sha256 8>] --output type=docker,dest=…` into `data/local_deploy/<repo>/<appName>_<tag>.tar`;
       written as `.partial` then renamed; newest 3 tars per repo kept)
     - → **Push** (`docker load` → `docker tag` to `<pushRegistry>/…` → `docker push`)
@@ -175,7 +180,7 @@ Creating the default Task, updating the Requirement state (closing it also close
   - The tag contains the commit, so when Push / Deploy fails, a retry reuses the existing tar and skips PreBuild / Build.
     - The dialog's「重新 build」(`-Rebuild`) forces a fresh build (e.g. after changing the deploy clone's local tweaks or `buildArgs`).
     - `data/local_deploy/` is rebuildable, so it is not in 匯出本地資料.
-  - Settings: `localDeploy.repos.<repo>` common fields (`projectDir`, `appName`, `platform`, `preBuild`, `network`, `hostPort`, `appPort`, `runEnv`, `buildArgs`)
+  - Settings: `localDeploy.repos.<repo>` common fields (`projectDir`, `appName`, `platform`, `preBuild`, `network`, `hostPort`, `appPort`, `runEnv`, `buildArgs`, `upagentDir`)
     overridden by its `test` / `prod` object (`pushRegistry`, `pullRegistry`, `remoteHost`, `envFile`, `envTarget`, …).
     - `envFile` relative paths resolve against `data/local_deploy_env/` (secrets; included in 匯出本地資料); a missing file is reported as the target's error.
     - `envTarget` must be a relative path inside `projectDir` (no `..`).

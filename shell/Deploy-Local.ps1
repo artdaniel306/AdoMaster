@@ -12,9 +12,11 @@
       2. (Source)   部署用資料夾（projectDir，與開發用 clone 分開）git fetch 環境 branch，
                     確認 -ExpectedCommit 已在 origin/<branch> 中，git checkout --detach origin/<branch>。
                     資料夾內未提交的本機修改（地端專用設定）會保留；與新版本衝突時 git 會拒絕切換 → 失敗（不強制覆蓋）
+                    需要打包 Agent UI 時，同時 fetch upagentDir 的 upagent 環境 branch（見下方「Agent UI」）
       3. (Env)      有設定 envFile 時，把該環境的 env 檔複製到 projectDir\<envTarget>（預設 .env）
                     例如 crmapp → .env；crmappui → deploy\env-art-test（Dockerfile 以 buildArgs ENV_R1 / ENV_R2 挑 deploy\ 下的檔案）
          (PreBuild) 有設定 preBuild 時在 projectDir 以 cmd /c 執行（例如 crmapp 的 armor.bat aarch64）
+         (AgentUi)  需要時把 upagentDir 切到 upagent 的環境 branch 並打包 Agent UI
       4. (Build)    docker buildx build --platform <platform> [--build-arg K=V …] -t <pushRegistry>/<appName>:<tag>
                     --output type=docker,dest=<tar>，tar = data\local_deploy\<Repo>\<appName>_<tag>.tar
                     （先寫 .partial，成功才改名，失敗不會留下不完整的 tar）
@@ -41,8 +43,18 @@
       envFile        build 前複製到 projectDir 的 env 檔（通常放在 <test|prod> 子物件）；
                      相對路徑以 data\local_deploy_env\ 為準（例如 "crmapp.test.env"），也可寫絕對路徑
       envTarget      envFile 要複製到 projectDir 內的哪個相對路徑（預設 .env；不可為絕對路徑或含 ..）
+      upagentDir     upagent 的部署用資料夾（git clone，不可與開發用 clone 相同）；env 檔要求打包 Agent UI 時必填
     image tag = <Environment>-<deploy 的 commit 前 10 碼>（例如 test-1a2b3c4d5e）；
-    有 envFile 時再加 8 碼雜湊（env 檔內容 + envTarget，例如 test-1a2b3c4d5e-0f1e2d3c），改了 env 檔或 envTarget 就不會沿用舊的 tar。
+    有 envFile 時再加 8 碼雜湊（env 檔內容 + envTarget，例如 test-1a2b3c4d5e-0f1e2d3c），改了 env 檔或 envTarget 就不會沿用舊的 tar；
+    有打包 Agent UI 時雜湊也包含 upagent 的 commit 與 Agent UI 路徑（upagent 有新版本就會重新 build）。
+
+    Agent UI（crmappui 的 UpAgent Web，流程與 crmappui 的 deploy/azure-pipelines.yml 相同）：
+      讀 buildArgs 的 ENV_R1 指定的 deploy\<ENV_R1> 中的 VUE_APP_AGENT_UI_URL：
+        沒設定 / 完整網址            → 不打包
+        /agent-ui/<版本>/agent-ui.js → 把 upagentDir 切到 upagent 的環境 branch（repos 中 upagent 的 testBranch；
+                                       正式與客戶環境為 prodBranch），打包到 projectDir\agent-ui\<版本>
+      版本寫 __VERSION__ 時用 upagent package.json 的 version；填好版本的 env 檔另存為 deploy\<ENV_R1>.agent-ui 給 build 使用，
+      不修改原本的 env 檔。build 結束後（成功或失敗）刪除這個暫存 env 檔與打包產物，image 只會包含這次的版本。
 
     客戶環境（-Environment customer -Customer <key> -CustomerTarget <saas|local>，手動佈版選「客戶環境」）：
       只 build image tar 交給客戶，不 push、不 ssh。
@@ -160,6 +172,79 @@ function Get-Pairs {
     return @($map.Keys | ForEach-Object { "$_=$($map[$_])" })
 }
 
+function Get-ShortHash {
+    <# 字串的 SHA256 前 8 碼（image tag 用） #>
+    param([string]$Text)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text)) } finally { $sha.Dispose() }
+    return (-join ($bytes | ForEach-Object { $_.ToString("x2") })).Substring(0, 8)
+}
+
+function Update-RemoteBranch {
+    <# 在 $Dir fetch origin/<Name>，回傳該 branch 的 commit（只更新 remote-tracking ref，不動 working tree） #>
+    param([string]$Dir, [string]$Name)
+    Invoke-Native -FilePath "git" -Arguments @("-C", $Dir, "fetch", "origin", "+refs/heads/${Name}:refs/remotes/origin/$Name") -Context "git fetch origin $Name（$Dir）"
+    $commit = (Get-NativeOutput -FilePath "git" -Arguments @("-C", $Dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/$Name^{commit}")) | Select-Object -First 1
+    if ($LASTEXITCODE -ne 0 -or -not $commit) { throw "$Dir 找不到 origin/$Name" }
+    return $commit
+}
+
+function Get-AgentUiPath {
+    <# env 檔的 VUE_APP_AGENT_UI_URL → /agent-ui/<版本>；沒設定或不是由這個 image 提供（完整網址）時回傳空字串 #>
+    param([string]$Path)
+    $line = [System.IO.File]::ReadAllLines($Path) | Where-Object { $_ -match '^\s*VUE_APP_AGENT_UI_URL\s*=' } | Select-Object -Last 1
+    if (-not $line) { return "" }
+    $url = ($line -split '=', 2)[1] -replace "[""'\s]", ''
+    if ($url -notlike '/agent-ui/*') { return "" }
+    if ($url -notmatch '^(/agent-ui/[0-9A-Za-z_][0-9A-Za-z_.-]*)/agent-ui\.js$') { throw "$Path 的 VUE_APP_AGENT_UI_URL 格式不正確：$url" }
+    return $Matches[1]
+}
+
+function Resolve-AgentUi {
+    <#
+      決定這次要不要打包 Agent UI；不需要時回傳 $null。
+      需要時 fetch upagent 的環境 branch，回傳 { dir, branch, commit, path = /agent-ui/<版本>, envName, envSource, envPath = env 檔原本的路徑 }
+    #>
+    $envName = [string]($buildArgs | Where-Object { $_ -clike 'ENV_R1=*' } | ForEach-Object { $_.Substring(7) } | Select-Object -First 1)
+    if (-not $envName) { return $null }
+    # envFile 會在 Env 步驟才複製過去，這裡直接讀來源
+    $envRel = "deploy\$envName" -replace '/', '\'
+    $envSource = if ($envFile -and $envTarget -eq $envRel) { $envFile } else { Join-Path $projectDir $envRel }
+    if (-not (Test-Path -LiteralPath $envSource -PathType Leaf)) { throw "找不到 buildArgs ENV_R1 指定的 env 檔：$envSource" }
+    $envPath = Get-AgentUiPath $envSource
+    if (-not $envPath) {
+        Write-Host "$envRel 沒有設定由 image 提供的 VUE_APP_AGENT_UI_URL，不打包 Agent UI"
+        return $null
+    }
+
+    $dir = [string](Get-Setting "upagentDir" "")
+    if (-not $dir) { throw "$envRel 設定了 VUE_APP_AGENT_UI_URL，但 $ConfigPath 的 localDeploy.repos.$Repo 缺少 upagentDir" }
+    if (-not (Test-Path -LiteralPath (Join-Path $dir ".git"))) { throw "upagentDir 不是 git repository：$dir" }
+    $upagent = @($config.repos) | Where-Object { $_.key -eq "upagent" } | Select-Object -First 1
+    if ($upagent.path -and [System.IO.Path]::GetFullPath($upagent.path).TrimEnd('\') -eq [System.IO.Path]::GetFullPath($dir).TrimEnd('\')) {
+        throw "upagentDir 不可與 upagent 的開發用 clone 相同：$dir"
+    }
+    $field = if ($Environment -eq "test") { "testBranch" } else { "prodBranch" }
+    $upBranch = [string]$upagent.$field
+    if (-not $upBranch) { throw "$ConfigPath 的 repos 中 upagent 尚未設定 $field" }
+    # 舊版 crmappui 的 Dockerfile 不會把 agent-ui 放進 image
+    if (-not (Select-String -LiteralPath (Join-Path $projectDir "Dockerfile") -Pattern '^\s*COPY\s+agent-ui/' -Quiet)) {
+        throw "$envRel 設定了 VUE_APP_AGENT_UI_URL，但 $Repo 這個版本的 Dockerfile 沒有 COPY agent-ui/"
+    }
+
+    $commit = Update-RemoteBranch $dir $upBranch
+    Get-NativeOutput -FilePath "git" -Arguments @("-C", $dir, "cat-file", "-e", "${commit}:scripts/build-agent-ui.js") | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "upagent 的 origin/$upBranch 沒有 scripts/build-agent-ui.js，無法打包 Agent UI" }
+    $path = $envPath
+    if ($envPath -ceq "/agent-ui/__VERSION__") {
+        $version = [string](((Get-NativeOutput -FilePath "git" -Arguments @("-C", $dir, "show", "${commit}:package.json")) -join "`n" | ConvertFrom-Json).version)
+        if ($version -notmatch '^[0-9A-Za-z][0-9A-Za-z.-]*$') { throw "upagent package.json 的 version 不正確：$version" }
+        $path = "/agent-ui/$version"
+    }
+    Write-Host "Agent UI：$path（upagent $($commit.Substring(0, 10))，origin/$upBranch）"
+    return [pscustomobject]@{ dir = $dir; branch = $upBranch; commit = $commit; path = $path; envName = $envName; envSource = $envSource; envPath = $envPath }
+}
+
 function Test-DockerReady {
     Get-NativeOutput -FilePath "docker" -Arguments @("info", "--format", "{{.ServerVersion}}") | Out-Null
     return ($LASTEXITCODE -eq 0)
@@ -241,11 +326,7 @@ try {
         } else {
             $fileHash = "remove"   # 移除 envTarget 的 build 與有 env 檔的 build 用不同的 tag
         }
-        $sha = [System.Security.Cryptography.SHA256]::Create()
-        try {
-            $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$($envTarget.ToLowerInvariant())`n$fileHash"))
-        } finally { $sha.Dispose() }
-        $envHash = (-join ($bytes | ForEach-Object { $_.ToString("x2") })).Substring(0, 8)
+        $envHash = Get-ShortHash "$($envTarget.ToLowerInvariant())`n$fileHash"
     }
 
     if ($isCustomer) {
@@ -297,9 +378,7 @@ try {
     # ---- 2. Source ----
     Write-Step "Source" "部署用資料夾切到 origin/$Branch（$projectDir）"
     Set-Location -LiteralPath $projectDir
-    Invoke-Native -FilePath "git" -Arguments @("fetch", "origin", "+refs/heads/${Branch}:refs/remotes/origin/$Branch") -Context "git fetch origin $Branch"
-    $target = (Get-NativeOutput -FilePath "git" -Arguments @("rev-parse", "--verify", "--quiet", "refs/remotes/origin/$Branch^{commit}")) | Select-Object -First 1
-    if ($LASTEXITCODE -ne 0 -or -not $target) { throw "找不到 origin/$Branch" }
+    $target = Update-RemoteBranch $projectDir $Branch
     if ($ExpectedCommit) {
         $expected = (Get-NativeOutput -FilePath "git" -Arguments @("rev-parse", "--verify", "--quiet", "$ExpectedCommit^{commit}")) | Select-Object -First 1
         if ($LASTEXITCODE -ne 0 -or -not $expected) { throw "部署用資料夾找不到 commit $ExpectedCommit" }
@@ -317,6 +396,10 @@ try {
     Invoke-Native -FilePath "git" -Arguments @("checkout", "--detach", $target) -Context "git checkout $(if ($isCustomer) { $ExpectedCommit } else { "origin/$Branch" })（若是本機修改衝突，請手動處理 $projectDir）"
     $short = $target.Substring(0, 10)
     Write-Host "目前版本：$short（$(if ($isCustomer) { "在 origin/$Branch 中" } else { "origin/$Branch" })）"
+
+    $agentUi = Resolve-AgentUi
+    # 併入同一段雜湊，tag 格式不變（customerImages.js 會解析）
+    if ($agentUi) { $envHash = Get-ShortHash "$envHash`n$($agentUi.path)`n$($agentUi.commit)" }
 
     # docker tag 只能小寫
     # 客戶環境 tar 的檔名格式也被 app 的「查看客戶發佈版本」解析（main/services/customerImages.js），改格式時要一起改
@@ -340,6 +423,7 @@ try {
       # 客戶環境：build 後（成功或失敗）還原部署用資料夾原本的 envTarget，不影響之後的測試 / 正式環境 Local 佈版
       $envBackup = $null
       $envRestore = $false
+      $agentUiTemp = @()   # 打包 Agent UI 產生的檔案 / 資料夾，build 後刪除
       try {
         # ---- 3. Env ----
         if ($envFile -or $removeEnv) {
@@ -370,6 +454,27 @@ try {
             Invoke-Native -FilePath "cmd.exe" -Arguments @("/d", "/c", $preBuild) -Context "前置指令 $preBuild"
         }
 
+        # ---- 3. AgentUi ----
+        if ($agentUi) {
+            Write-Step "AgentUi" "打包 Agent UI：$($agentUi.dir) 切到 origin/$($agentUi.branch)"
+            if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "找不到 node，請先安裝 Node.js 並加入 PATH" }
+            # 不加 --force：本機修改與新版本衝突時 git 會拒絕，不會覆蓋
+            Invoke-Native -FilePath "git" -Arguments @("-C", $agentUi.dir, "checkout", "--detach", $agentUi.commit) -Context "git checkout origin/$($agentUi.branch)（若是本機修改衝突，請手動處理 $($agentUi.dir)）"
+            $agentUiOut = Join-Path $projectDir ($agentUi.path.TrimStart('/') -replace '/', '\')
+            $agentUiTemp += $agentUiOut
+            # 只用 Node 內建模組，不需要在 upagentDir 執行 npm install
+            Invoke-Native -FilePath "node" -Arguments @((Join-Path $agentUi.dir "scripts\build-agent-ui.js"), "--public-path=$($agentUi.path)/", "--out=$agentUiOut") -Context "打包 Agent UI"
+            if (-not (Test-Path -LiteralPath (Join-Path $agentUiOut "agent-ui.js") -PathType Leaf)) { throw "打包後找不到 $agentUiOut\agent-ui.js" }
+            if ($agentUi.path -cne $agentUi.envPath) {
+                $envName = "$($agentUi.envName).agent-ui"
+                $envBuild = Join-Path $projectDir "deploy\$envName"
+                $agentUiTemp += $envBuild
+                $text = [System.IO.File]::ReadAllText($agentUi.envSource).Replace("$($agentUi.envPath)/", "$($agentUi.path)/")
+                [System.IO.File]::WriteAllText($envBuild, $text, (New-Object System.Text.UTF8Encoding $false))
+                $buildArgs = @($buildArgs | ForEach-Object { if ($_ -cin @("ENV_R1=$($agentUi.envName)", "ENV_R2=$($agentUi.envName)")) { "$_.agent-ui" } else { $_ } })
+            }
+        }
+
         # ---- 4. Build ----
         Write-Step "Build" "Build $localImage → $tarPath"
         New-Item -ItemType Directory -Force -Path $tarDir | Out-Null
@@ -388,6 +493,7 @@ try {
         Write-Host ("已輸出 {0}（{1:N0} MB）" -f $tarPath, ((Get-Item -LiteralPath $tarPath).Length / 1MB))
       }
       finally {
+        foreach ($p in $agentUiTemp) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
         if ($envRestore) {
             if ($envBackup) {
                 Copy-Item -LiteralPath $envBackup -Destination $envDest -Force
