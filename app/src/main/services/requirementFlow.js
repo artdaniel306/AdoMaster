@@ -92,13 +92,13 @@ const SYNC_STATES = ['Active', 'Resolved', 'Closed'];
 
 /**
  * 更新 Requirement 在 ADO 的狀態（update_state.py），回傳更新後的 Work Item（欄位同 requirements，不含 children）。
- * 改成 Closed 時先把底下的子 Task 也都 Closed（--close-child-tasks），結果另含 closedTasks: [這次關閉的子 Task]；
- * 任何子 Task 失敗則 Requirement 不會被更新（已關閉的子 Task 不還原，再點一次會略過）。
+ * 改成 Closed 時先把底下的子 Task / Bug 也都 Closed（--close-children），結果另含 closedChildren: [這次關閉的子項目]；
+ * 任何子項目失敗則 Requirement 不會被更新（已關閉的子項目不還原，再點一次會略過）。
  */
 async function updateRequirementStateInAdo({ id, state } = {}) {
   if (!Number.isInteger(id) || id <= 0 || !SYNC_STATES.includes(state)) throw new Error('參數錯誤');
   const args = ['--id', String(id), '--state', state];
-  if (state === 'Closed') args.push('--close-child-tasks');
+  if (state === 'Closed') args.push('--close-children');
   return runScriptJson('update_state.py', args);
 }
 

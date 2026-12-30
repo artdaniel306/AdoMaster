@@ -378,12 +378,14 @@ def update_tags(cfg, item_id, add=(), remove=()):
     return item, added, removed
 
 
-# 關閉子 Task 時略過的狀態（小寫比對）
+# 隨 Requirement 一起關閉的子項目類型
+CLOSE_CHILD_TYPES = ("Task", "Bug")
+# 關閉子項目時略過的狀態（小寫比對）
 CLOSE_SKIP_STATES = {"closed", "removed"}
 
 
-def close_child_tasks(cfg, parent_id, type="Task", state="Closed"):
-    """把 parent 底下尚未 Closed / Removed 的子 Task 逐一改成 state。
+def close_children(cfg, parent_id, types=CLOSE_CHILD_TYPES, state="Closed"):
+    """把 parent 底下尚未 Closed / Removed 的子項目（types，預設 Task / Bug）逐一改成 state。
 
     回傳 [被更新的子 Work Item（API 回傳）]；任何一筆失敗即丟出例外（已更新的不會還原，再執行一次會略過）。
     """
@@ -395,7 +397,7 @@ def close_child_tasks(cfg, parent_id, type="Task", state="Closed"):
         return []
     targets = [
         k for k in get_work_items(cfg, kids)
-        if k.get("fields", {}).get("System.WorkItemType") == type
+        if k.get("fields", {}).get("System.WorkItemType") in types
         and str(k.get("fields", {}).get("System.State", "")).lower() not in CLOSE_SKIP_STATES
     ]
     updated = []
@@ -403,5 +405,6 @@ def close_child_tasks(cfg, parent_id, type="Task", state="Closed"):
         try:
             updated.append(update_state(cfg, k["id"], state))
         except AdoError as e:
-            raise AdoError(f"[錯誤] 無法把子 {type} #{k['id']} 改為 {state}：{e}") from e
+            kind = k["fields"]["System.WorkItemType"]
+            raise AdoError(f"[錯誤] 無法把子 {kind} #{k['id']} 改為 {state}：{e}") from e
     return updated
